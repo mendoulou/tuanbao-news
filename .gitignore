@@ -1,0 +1,15 @@
+.gradle/
+.gradle-home/
+build/
+app/build/
+local.properties
+.idea/
+*.iml
+
+# Local artifacts
+*.apk
+*.log
+
+# Local research/tooling
+tools/
+research/
