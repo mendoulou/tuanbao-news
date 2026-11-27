@@ -13,6 +13,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.tuanbao.news.data.CctvRepository
 import com.tuanbao.news.data.Episode
+import com.tuanbao.news.data.MediaSegment
 import com.tuanbao.news.data.PlaybackSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -54,6 +55,7 @@ class NewsPlayerSession(
     val ended = MutableStateFlow(false)
     val isLive = MutableStateFlow(false)
     val isTimeshift = MutableStateFlow(false)
+    val segments = MutableStateFlow<List<MediaSegment>>(emptyList())
 
     private val preferences = context.getSharedPreferences("player", Context.MODE_PRIVATE)
     val speed = MutableStateFlow(preferences.getFloat(KEY_SPEED, 1f))
@@ -120,6 +122,7 @@ class NewsPlayerSession(
                 timeshift = false
                 isLive.value = true
                 isTimeshift.value = false
+                segments.value = emptyList()
                 setUrls(source.urls)
                 prepareSingle(0)
                 player.setPlaybackSpeed(1f)
@@ -133,6 +136,7 @@ class NewsPlayerSession(
                 timeshift = true
                 isLive.value = false
                 isTimeshift.value = true
+                segments.value = emptyList()
                 setUrls(source.urls)
                 prepareSingle(0)
                 player.setPlaybackSpeed(1f)
@@ -143,6 +147,7 @@ class NewsPlayerSession(
                 timeshift = false
                 isLive.value = false
                 isTimeshift.value = false
+                segments.value = source.segments
                 setUrls(source.urls)
                 prepareSingle(0)
                 player.setPlaybackSpeed(speed.value)
@@ -152,6 +157,7 @@ class NewsPlayerSession(
                 timeshift = false
                 isLive.value = false
                 isTimeshift.value = false
+                segments.value = source.segments
                 setUrls(source.urls)
                 prepareChapters(source.urls)
                 player.setPlaybackSpeed(speed.value)
@@ -245,6 +251,10 @@ class NewsPlayerSession(
 
     fun togglePlayPause() {
         if (player.isPlaying) player.pause() else player.play()
+    }
+
+    fun seekTo(positionMs: Long) {
+        player.seekTo(positionMs.coerceAtLeast(0L))
     }
 
     fun setPlaybackSpeed(value: Float) {

@@ -48,6 +48,7 @@ data class EpgProgram(
 data class VdnResponse(
     @SerialName("hls_url") val hlsUrl: String? = null,
     val video: VdnVideo? = null,
+    val segments: List<VdnSegment> = emptyList(),
 )
 
 @Serializable
@@ -60,6 +61,31 @@ data class VdnVideo(
 data class VdnChapter(
     val duration: String = "",
     val url: String = "",
+)
+
+@Serializable
+data class VdnSegment(
+    val start: Long = 0L,
+    val end: Long = 0L,
+    val title: String = "",
+)
+
+/** A jumpable official segment of the episode, in milliseconds from the start. */
+data class MediaSegment(
+    val title: String,
+    val startMs: Long,
+    val endMs: Long,
+)
+
+data class BriefItem(
+    val number: Int,
+    val title: String,
+    val subItems: List<String> = emptyList(),
+)
+
+data class BriefEntry(
+    val item: BriefItem,
+    val segment: MediaSegment? = null,
 )
 
 /**
@@ -77,6 +103,7 @@ data class Episode(
     val epgStartMs: Long? = null,
     val epgEndMs: Long? = null,
     val imageUrl: String? = null,
+    val brief: String? = null,
 )
 
 enum class EpisodeState {
@@ -95,7 +122,13 @@ sealed interface PlaybackRequest {
 sealed interface PlaybackSource {
     data class Live(val urls: List<String>) : PlaybackSource
     data class Timeshift(val urls: List<String>, val startMs: Long, val endMs: Long) : PlaybackSource
-    data class Vod(val urls: List<String>) : PlaybackSource
-    data class Chapters(val urls: List<String>) : PlaybackSource
+    data class Vod(
+        val urls: List<String>,
+        val segments: List<MediaSegment> = emptyList(),
+    ) : PlaybackSource
+    data class Chapters(
+        val urls: List<String>,
+        val segments: List<MediaSegment> = emptyList(),
+    ) : PlaybackSource
     data class Failed(val message: String) : PlaybackSource
 }

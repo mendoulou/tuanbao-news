@@ -1,6 +1,7 @@
 package com.tuanbao.news.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,10 +19,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -48,11 +47,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.tuanbao.news.data.BriefEntry
+import com.tuanbao.news.data.BriefParser
 import com.tuanbao.news.data.Episode
 import com.tuanbao.news.data.EpisodeMapper
 import com.tuanbao.news.data.EpisodeState
@@ -60,10 +64,13 @@ import com.tuanbao.news.util.countdownText
 import com.tuanbao.news.util.dateOf
 import com.tuanbao.news.util.formatDateZh
 import com.tuanbao.news.util.formatDuration
+import com.tuanbao.news.util.formatTimeZh
 import com.tuanbao.news.util.relativeDayLabel
 import com.tuanbao.news.util.weekdayZh
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+
+private val CctvRed = Color(0xFFC8102E)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -87,14 +94,10 @@ fun HomeScreen(
                 title = {
                     Column {
                         Text(
-                            text = "新闻联播",
-                            style = MaterialTheme.typography.titleLarge,
+                            text = "${today.year}年${today.monthValue}月${today.dayOfMonth}日 " +
+                                "${weekdayZh(today)} ${formatTimeZh(nowMs)}",
+                            style = MaterialTheme.typography.bodyLarge,
                             fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            text = "每天 19:00 · CCTV-1",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 },
@@ -122,16 +125,12 @@ fun HomeScreen(
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
         when {
-            state.loading && state.episodes.isEmpty() -> {
+            state.loading && state.episodes.isEmpty() && state.news.isEmpty() -> {
                 LoadingContent(Modifier.padding(padding))
             }
 
-            state.episodes.isEmpty() -> {
-                EmptyContent(state.error, onRefresh, Modifier.padding(padding))
-            }
-
             isTablet -> {
-                TabletContent(
+                TabletHub(
                     state = state,
                     selected = selected,
                     selectedState = selectedState,
@@ -145,7 +144,7 @@ fun HomeScreen(
             }
 
             else -> {
-                PhoneContent(
+                PhoneHub(
                     state = state,
                     selected = selected,
                     selectedState = selectedState,
@@ -166,7 +165,7 @@ fun HomeScreen(
 }
 
 @Composable
-private fun PhoneContent(
+private fun PhoneHub(
     state: HomeUiState,
     selected: Episode?,
     selectedState: EpisodeState?,
@@ -187,9 +186,7 @@ private fun PhoneContent(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (state.error != null) {
-            item {
-                ErrorBanner(state.error, onRefresh)
-            }
+            item { ErrorBanner(state.error, onRefresh) }
         }
 
         if (selected != null) {
@@ -203,34 +200,29 @@ private fun PhoneContent(
             }
         }
 
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("最近 30 天", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.weight(1f))
+        item { SectionHeader("最近 30 天", "${state.episodes.size} 期") }
+        if (state.episodes.isEmpty()) {
+            item {
                 Text(
-                    text = "${state.episodes.size} 期",
-                    style = MaterialTheme.typography.labelMedium,
+                    text = "节目单暂时不可用，下面的广播和要闻仍然可以看。",
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp),
                 )
             }
-        }
-
-        items(state.episodes, key = { it.date.toString() }) { episode ->
-            EpisodeRow(
-                episode = episode,
-                isSelected = episode.date == selected?.date,
-                state = EpisodeMapper.stateOf(episode, nowMs, today),
-                today = today,
-                onClick = {
-                    onSelectDate(episode.date)
-                    scope.launch { listState.animateScrollToItem(0) }
-                },
-            )
+        } else {
+            items(state.episodes, key = { it.date.toString() }) { episode ->
+                EpisodeRow(
+                    episode = episode,
+                    isSelected = episode.date == selected?.date,
+                    state = EpisodeMapper.stateOf(episode, nowMs, today),
+                    today = today,
+                    onClick = {
+                        onSelectDate(episode.date)
+                        scope.launch { listState.animateScrollToItem(0) }
+                    },
+                )
+            }
         }
 
         item { FooterNote() }
@@ -238,7 +230,7 @@ private fun PhoneContent(
 }
 
 @Composable
-private fun TabletContent(
+private fun TabletHub(
     state: HomeUiState,
     selected: Episode?,
     selectedState: EpisodeState?,
@@ -252,35 +244,75 @@ private fun TabletContent(
     Row(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(24.dp),
+            .padding(horizontal = 18.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        Column(
+        LazyColumn(
             modifier = Modifier
-                .weight(0.42f)
+                .weight(0.46f)
                 .fillMaxHeight(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            item { ColumnHeader("新闻联播", "视频") }
             if (state.error != null) {
-                ErrorBanner(state.error, onRefresh)
-                Spacer(Modifier.height(12.dp))
+                item { ErrorBanner(state.error, onRefresh) }
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("最近 30 天", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.weight(1f))
-                Text(
-                    text = "${state.episodes.size} 期",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            if (selected != null) {
+                item {
+                    HeroCard(
+                        episode = selected,
+                        state = selectedState ?: EpisodeState.REPLAY,
+                        nowMs = nowMs,
+                        onPlay = onPlay,
+                    )
+                }
+                item { SectionHeader("本期看点", "官方文字 · ${briefEntries(selected).size} 条") }
+                item {
+                    BriefPreview(
+                        entries = briefEntries(selected).take(5),
+                        onOpen = { onPlay(selected, false) },
+                    )
+                }
+                item {
+                    Text(
+                        text = "查看全部 ${briefEntries(selected).size} 条 →",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onPlay(selected, false) }
+                            .padding(vertical = 2.dp),
+                        textAlign = TextAlign.End,
+                    )
+                }
+                item {
+                    TonightCard(
+                        episode = state.episodes.firstOrNull { it.date == today },
+                        state = state.episodes.firstOrNull { it.date == today }
+                            ?.let { EpisodeMapper.stateOf(it, nowMs, today) },
+                        nowMs = nowMs,
+                    )
+                }
             }
-            Spacer(Modifier.height(10.dp))
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
+        }
+
+        LazyColumn(
+            modifier = Modifier
+                .weight(0.54f)
+                .fillMaxHeight(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            item { SectionHeader("最近 30 天", "${state.episodes.size} 期") }
+            if (state.episodes.isEmpty()) {
+                item {
+                    Text(
+                        text = "节目单暂时不可用",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
                 items(state.episodes, key = { it.date.toString() }) { episode ->
                     EpisodeRow(
                         episode = episode,
@@ -290,28 +322,6 @@ private fun TabletContent(
                         onClick = { onSelectDate(episode.date) },
                     )
                 }
-                item { FooterNote() }
-            }
-        }
-
-        Column(
-            modifier = Modifier
-                .weight(0.58f)
-                .fillMaxHeight()
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
-            if (selected != null) {
-                HeroCard(
-                    episode = selected,
-                    state = selectedState ?: EpisodeState.REPLAY,
-                    nowMs = nowMs,
-                    onPlay = onPlay,
-                    large = true,
-                )
-                TabletInfoCard(selected, selectedState ?: EpisodeState.REPLAY)
-            } else {
-                Text("暂时没有节目数据", style = MaterialTheme.typography.titleMedium)
             }
         }
     }
@@ -323,11 +333,9 @@ private fun HeroCard(
     state: EpisodeState,
     nowMs: Long,
     onPlay: (Episode, Boolean) -> Unit,
-    large: Boolean = false,
 ) {
     val live = state == EpisodeState.LIVE
     val upcoming = state == EpisodeState.UPCOMING
-    val primary = Color(0xFFC8102E)
     val dateText = "${formatDateZh(episode.date)} ${weekdayZh(episode.date)}"
     val durationText = if (episode.durationSec > 0) formatDuration(episode.durationSec) else "约 30 分钟"
     val subtitle = when {
@@ -341,19 +349,25 @@ private fun HeroCard(
         upcoming -> "今晚 19:00"
         else -> "播放回看"
     }
+    val tagText = when {
+        live -> "视频 · 直播"
+        upcoming -> "视频 · 今晚"
+        else -> "视频 · 回看"
+    }
+    val briefCount = briefEntries(episode).size
 
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .height(if (large) 320.dp else 244.dp),
-        shape = RoundedCornerShape(28.dp),
-        color = primary,
+            .height(244.dp),
+        shape = RoundedCornerShape(26.dp),
+        color = CctvRed,
         contentColor = Color.White,
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Brush.linearGradient(listOf(primary, primary.copy(alpha = 0.82f)))),
+                .background(Brush.linearGradient(listOf(CctvRed, CctvRed.copy(alpha = 0.82f)))),
         ) {
             Icon(
                 imageVector = Icons.Rounded.PlayArrow,
@@ -361,13 +375,30 @@ private fun HeroCard(
                 tint = Color.White.copy(alpha = 0.12f),
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .size(if (large) 220.dp else 170.dp)
+                    .size(180.dp)
                     .padding(end = 8.dp),
             )
+
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = Color.White.copy(alpha = 0.16f),
+                contentColor = Color.White,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(14.dp),
+            ) {
+                Text(
+                    text = tagText,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                )
+            }
+
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(24.dp),
+                    .padding(22.dp),
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column {
@@ -376,13 +407,13 @@ private fun HeroCard(
                         style = MaterialTheme.typography.headlineMedium,
                         color = Color.White,
                     )
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(3.dp))
                     Text(
                         text = dateText,
                         style = MaterialTheme.typography.titleMedium,
                         color = Color.White.copy(alpha = 0.92f),
                     )
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(6.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (live) {
                             Box(
@@ -395,29 +426,190 @@ private fun HeroCard(
                         Text(
                             text = subtitle,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = Color.White.copy(alpha = 0.92f),
+                            color = Color.White.copy(alpha = 0.9f),
                         )
                     }
                 }
 
-                Button(
-                    onClick = { onPlay(episode, live) },
-                    enabled = !upcoming,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color.White,
-                        contentColor = primary,
-                        disabledContainerColor = Color.White.copy(alpha = 0.35f),
-                        disabledContentColor = Color.White.copy(alpha = 0.75f),
-                    ),
-                    contentPadding = PaddingValues(horizontal = 22.dp, vertical = 14.dp),
-                ) {
-                    Icon(Icons.Rounded.PlayArrow, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(buttonText, style = MaterialTheme.typography.labelLarge)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Button(
+                        onClick = { onPlay(episode, live) },
+                        enabled = !upcoming,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color.White,
+                            contentColor = CctvRed,
+                            disabledContainerColor = Color.White.copy(alpha = 0.35f),
+                            disabledContentColor = Color.White.copy(alpha = 0.75f),
+                        ),
+                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                    ) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text(buttonText, style = MaterialTheme.typography.labelLarge)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (briefCount > 0) {
+                        Surface(
+                            onClick = { if (!upcoming) onPlay(episode, live) },
+                            shape = RoundedCornerShape(50),
+                            color = Color.White.copy(alpha = 0.16f),
+                            contentColor = Color.White,
+                        ) {
+                            Text(
+                                text = "本期看点 $briefCount 条",
+                                style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun BriefPreview(entries: List<BriefEntry>, onOpen: () -> Unit) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpen),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+            if (entries.isEmpty()) {
+                Text(
+                    text = "本期官方文字将在节目播出后提供。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+            } else {
+                entries.forEach { entry ->
+                    Row(
+                        modifier = Modifier.padding(vertical = 7.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Text(
+                            text = entry.item.number.toString().padStart(2, '0'),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = CctvRed,
+                            modifier = Modifier.width(26.dp),
+                        )
+                        Text(
+                            text = entry.item.title,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TonightCard(
+    episode: Episode?,
+    state: EpisodeState?,
+    nowMs: Long,
+) {
+    val title = when (state) {
+        EpisodeState.LIVE -> "正在直播"
+        EpisodeState.UPCOMING -> "今晚 19:00"
+        EpisodeState.REPLAY -> "今天已播出"
+        null -> "每天 19:00"
+    }
+    val subtitle = when (state) {
+        EpisodeState.LIVE -> "《新闻联播》直播 · CCTV-1"
+        EpisodeState.UPCOMING -> episode?.epgStartMs?.let { countdownText(it, nowMs) } ?: "《新闻联播》直播 · CCTV-1"
+        EpisodeState.REPLAY -> "可以回看今天的节目"
+        null -> "《新闻联播》· CCTV-1"
+    }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.primaryContainer,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .background(CctvRed, CircleShape),
+            )
+            Spacer(Modifier.width(8.dp))
+            Column {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColumnHeader(title: String, trailing: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .width(4.dp)
+                .height(15.dp)
+                .background(CctvRed, RoundedCornerShape(2.dp)),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.weight(1f))
+        Text(
+            text = trailing,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun SectionHeader(title: String, trailing: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.weight(1f))
+        Text(
+            text = trailing,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -432,18 +624,24 @@ private fun EpisodeRow(
     val container = if (isSelected) {
         MaterialTheme.colorScheme.primaryContainer
     } else {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+        MaterialTheme.colorScheme.surface
     }
+    val shape = RoundedCornerShape(16.dp)
 
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .border(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.10f),
+                shape = shape,
+            )
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(18.dp),
+        shape = shape,
         color = container,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
+            modifier = Modifier.padding(horizontal = 15.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
@@ -475,7 +673,7 @@ private fun EpisodeRow(
             }
 
             when (state) {
-                EpisodeState.LIVE -> StatusChip("直播中", Color(0xFFD32F2F))
+                EpisodeState.LIVE -> StatusChip("直播中", CctvRed)
                 EpisodeState.UPCOMING -> StatusChip("今晚", Color(0xFFB26A00))
                 EpisodeState.REPLAY -> Icon(
                     imageVector = Icons.Rounded.PlayArrow,
@@ -517,51 +715,10 @@ private fun LoadingContent(modifier: Modifier = Modifier) {
             CircularProgressIndicator()
             Spacer(Modifier.height(14.dp))
             Text(
-                text = "正在加载节目单…",
+                text = "正在加载今天的新闻…",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        }
-    }
-}
-
-@Composable
-private fun EmptyContent(
-    error: String?,
-    onRefresh: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(32.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(
-                imageVector = Icons.Rounded.PlayArrow,
-                contentDescription = null,
-                modifier = Modifier.size(56.dp),
-                tint = MaterialTheme.colorScheme.primary,
-            )
-            Spacer(Modifier.height(12.dp))
-            Text(
-                text = if (error != null) "节目单加载失败" else "暂时没有节目数据",
-                style = MaterialTheme.typography.titleLarge,
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = error ?: "请检查网络后重试",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(20.dp))
-            Button(onClick = onRefresh) {
-                Icon(Icons.Rounded.Refresh, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("重新加载")
-            }
         }
     }
 }
@@ -596,42 +753,9 @@ private fun ErrorBanner(message: String, onRefresh: () -> Unit) {
 }
 
 @Composable
-private fun TabletInfoCard(episode: Episode, state: EpisodeState) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-    ) {
-        Column(modifier = Modifier.padding(24.dp)) {
-            Text("关于这个节目", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = "《新闻联播》每天 19:00 在 CCTV-1 播出。这里可以看直播，也可以回看最近 30 天的节目。",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = when (state) {
-                    EpisodeState.LIVE -> "正在直播；播出结束后可以立即回看。"
-                    EpisodeState.UPCOMING -> "今晚 19:00 开始直播；播出结束后可以立即回看。"
-                    EpisodeState.REPLAY -> if (episode.date == dateOf(System.currentTimeMillis())) {
-                        "今天的节目已经可以回看。"
-                    } else {
-                        "这一期可以随时回看。"
-                    }
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
 private fun FooterNote() {
     Text(
-        text = "只播放《新闻联播》 · 内容来自央视网",
+        text = "《新闻联播》 · 内容来自央视网",
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
@@ -645,14 +769,14 @@ private fun FooterNote() {
 private fun AboutDialog(onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("关于团宝看新闻") },
+        title = { Text("关于 TBStudy") },
         text = {
             Text(
-                text = "这个应用只播放央视《新闻联播》。\n\n" +
-                    "· 每天 19:00 可以看直播\n" +
-                    "· 最近 30 天可以回看\n" +
-                    "· 没有广告、没有账号、没有其他节目\n" +
-                    "· 内容来自央视网\n\n" +
+                text = "这个应用把三件事放在一起：\n\n" +
+                    "· 看：《新闻联播》直播与最近 30 天回看\n" +
+                    "· 听：中国之声 / FM105.5 陕西青少广播\n" +
+                    "· 读：中国新闻网时政，正文在应用内阅读\n\n" +
+                    "视频来自央视网，广播来自央广网 / 云听，文字来自中国新闻网。文字不做 AI 改写，并保留来源署名。\n\n" +
                     "为家人了解时事而做。",
                 style = MaterialTheme.typography.bodyMedium,
             )
@@ -664,3 +788,8 @@ private fun AboutDialog(onDismiss: () -> Unit) {
         },
     )
 }
+
+private fun briefEntries(episode: Episode): List<BriefEntry> =
+    BriefParser.parse(episode.brief).mapIndexed { index, item ->
+        BriefEntry(item = item, segment = null)
+    }

@@ -48,6 +48,7 @@ object EpisodeMapper {
                 guid = item.guid.takeIf { it.isNotBlank() },
                 durationSec = parseLength(item.length),
                 imageUrl = item.image.takeIf { it.isNotBlank() },
+                brief = item.brief.takeIf { it.isNotBlank() },
             )
         }.toMutableList()
 

@@ -4,9 +4,12 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.tuanbao.news.data.CctvRepository
+import com.tuanbao.news.data.ChinaNewsRepository
 import com.tuanbao.news.data.Episode
 import com.tuanbao.news.data.EpisodeMapper
 import com.tuanbao.news.data.EpisodeState
+import com.tuanbao.news.data.NewsItem
+import com.tuanbao.news.data.RadioRepository
 import com.tuanbao.news.util.nowMillis
 import com.tuanbao.news.util.today
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,11 +25,18 @@ data class HomeUiState(
     val selectedDate: LocalDate? = null,
     val today: LocalDate = today(),
     val error: String? = null,
+    val news: List<NewsItem> = emptyList(),
+    val newsLoading: Boolean = true,
+    val newsRefreshing: Boolean = false,
+    val newsError: String? = null,
+    val newsUpdatedAt: Long = 0L,
 )
 
 class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     val repository = CctvRepository(application)
+    val newsRepository = ChinaNewsRepository(application)
+    val radioRepository = RadioRepository()
 
     private val _state = MutableStateFlow(HomeUiState())
     val state = _state.asStateFlow()
@@ -36,6 +46,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refresh() {
+        refreshNews()
         if (_state.value.refreshing) return
         viewModelScope.launch {
             _state.update {
@@ -69,6 +80,39 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                         loading = false,
                         refreshing = false,
                         error = "网络连接失败，请检查网络后重试",
+                    )
+                }
+            }
+        }
+    }
+
+    fun refreshNews() {
+        if (_state.value.newsRefreshing) return
+        viewModelScope.launch {
+            _state.update {
+                it.copy(
+                    newsLoading = it.news.isEmpty(),
+                    newsRefreshing = true,
+                    newsError = null,
+                )
+            }
+            try {
+                val feed = newsRepository.load()
+                _state.update {
+                    it.copy(
+                        news = feed.items,
+                        newsLoading = false,
+                        newsRefreshing = false,
+                        newsError = null,
+                        newsUpdatedAt = feed.updatedAtMs,
+                    )
+                }
+            } catch (_: Throwable) {
+                _state.update {
+                    it.copy(
+                        newsLoading = false,
+                        newsRefreshing = false,
+                        newsError = "今日要闻加载失败",
                     )
                 }
             }

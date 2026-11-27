@@ -117,15 +117,21 @@ class CctvRepository(context: Context) {
         try {
             val body = get("https://vdn.apps.cntv.cn/api/getHttpVideoInfo.do?pid=$guid")
             val parsed = json.decodeFromString<VdnResponse>(body)
+            val segments = parsed.segments.mapNotNull { segment ->
+                val title = segment.title.replace("[视频]", "").trim()
+                if (title.isBlank() || segment.start < 0L) return@mapNotNull null
+                val end = if (segment.end > segment.start) segment.end else segment.start
+                MediaSegment(title = title, startMs = segment.start, endMs = end)
+            }
             val hls = parsed.hlsUrl?.takeIf { it.isNotBlank() }
             if (hls != null) {
-                return@withContext PlaybackSource.Vod(listOf(hls))
+                return@withContext PlaybackSource.Vod(listOf(hls), segments)
             }
             val chapters = parsed.video?.chapters
                 ?.mapNotNull { chapter -> chapter.url.takeIf { it.isNotBlank() } }
                 .orEmpty()
             if (chapters.isNotEmpty()) {
-                PlaybackSource.Chapters(chapters)
+                PlaybackSource.Chapters(chapters, segments)
             } else {
                 PlaybackSource.Failed("该节目暂时无法播放")
             }

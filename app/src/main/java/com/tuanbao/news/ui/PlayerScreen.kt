@@ -1,13 +1,18 @@
 package com.tuanbao.news.ui
 
+import android.app.Activity
 import android.graphics.Color as AndroidColor
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,6 +21,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -54,12 +61,17 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.tuanbao.news.data.BriefEntry
+import com.tuanbao.news.data.BriefParser
 import com.tuanbao.news.data.CctvRepository
 import com.tuanbao.news.data.PlaybackRequest
 import com.tuanbao.news.player.NewsPlayerSession
@@ -75,6 +87,7 @@ import java.util.Locale
 fun PlayerScreen(
     request: PlaybackRequest,
     repository: CctvRepository,
+    isTablet: Boolean,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -91,6 +104,7 @@ fun PlayerScreen(
     val livePlaying by session.isLive.collectAsStateWithLifecycle()
     val timeshift by session.isTimeshift.collectAsStateWithLifecycle()
     val speed by session.speed.collectAsStateWithLifecycle()
+    val segments by session.segments.collectAsStateWithLifecycle()
 
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
@@ -109,6 +123,14 @@ fun PlayerScreen(
         else -> "回看"
     }
 
+    val briefItems = remember(request.episode.brief) {
+        BriefParser.parse(request.episode.brief)
+    }
+    val entries = remember(briefItems, segments) {
+        BriefParser.pair(briefItems, segments)
+    }
+    val canJump = !showingLive && !timeshift && segments.isNotEmpty()
+
     LaunchedEffect(session) {
         session.start(request.episode, liveRequested)
     }
@@ -122,6 +144,8 @@ fun PlayerScreen(
         onDispose { view.keepScreenOn = false }
     }
 
+    PlayerDarkStatusBar()
+
     LaunchedEffect(session) {
         while (true) {
             position = session.player.currentPosition.coerceAtLeast(0L)
@@ -133,11 +157,202 @@ fun PlayerScreen(
 
     BackHandler(onBack = onBack)
 
-    Box(
+    val activeIndex = entries.indexOfLast { entry ->
+        val segment = entry.segment ?: return@indexOfLast false
+        position >= segment.startMs && (segment.endMs <= segment.startMs || position < segment.endMs)
+    }
+
+    if (isTablet) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black),
+        ) {
+            TabletPlayerTopBar(
+                request = request,
+                modeLabel = modeLabel,
+                showingLive = showingLive,
+                onBack = onBack,
+            )
+            Row(modifier = Modifier.weight(1f)) {
+                Box(
+                    modifier = Modifier
+                        .weight(0.64f)
+                        .fillMaxHeight(),
+                ) {
+                    VideoPane(
+                        session = session,
+                        request = request,
+                        modeLabel = modeLabel,
+                        loading = loading,
+                        error = error,
+                        ended = ended,
+                        playing = playing,
+                        showingLive = showingLive,
+                        timeshift = timeshift,
+                        speed = speed,
+                        position = position,
+                        duration = duration,
+                        scrubPosition = scrubPosition,
+                        onScrub = { scrubPosition = it },
+                        onScrubFinish = {
+                            if (scrubPosition >= 0) session.seekTo(scrubPosition)
+                            scrubPosition = -1L
+                        },
+                        speedMenuExpanded = speedMenuExpanded,
+                        onSpeedMenu = { speedMenuExpanded = it },
+                        onSpeed = session::setPlaybackSpeed,
+                        onToggle = session::togglePlayPause,
+                        onRetry = session::retry,
+                        onBack = onBack,
+                        bottomPadding = true,
+                        showTopBar = false,
+                    )
+                }
+
+                Surface(
+                    modifier = Modifier
+                        .width(380.dp)
+                        .fillMaxHeight(),
+                    color = MaterialTheme.colorScheme.background,
+                ) {
+                    BriefPanel(
+                        entries = entries,
+                        activeIndex = activeIndex,
+                        canJump = canJump,
+                        isTablet = true,
+                        onSeek = { session.seekTo(it) },
+                    )
+                }
+            }
+        }
+    } else {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(0.42f),
+            ) {
+                VideoPane(
+                    session = session,
+                    request = request,
+                    modeLabel = modeLabel,
+                    loading = loading,
+                    error = error,
+                    ended = ended,
+                    playing = playing,
+                    showingLive = showingLive,
+                    timeshift = timeshift,
+                    speed = speed,
+                    position = position,
+                    duration = duration,
+                    scrubPosition = scrubPosition,
+                    onScrub = { scrubPosition = it },
+                    onScrubFinish = {
+                        if (scrubPosition >= 0) session.seekTo(scrubPosition)
+                        scrubPosition = -1L
+                    },
+                    speedMenuExpanded = speedMenuExpanded,
+                    onSpeedMenu = { speedMenuExpanded = it },
+                    onSpeed = session::setPlaybackSpeed,
+                    onToggle = session::togglePlayPause,
+                    onRetry = session::retry,
+                    onBack = onBack,
+                    bottomPadding = false,
+                    showTopBar = true,
+                )
+            }
+
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(0.58f),
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                color = MaterialTheme.colorScheme.background,
+            ) {
+                BriefPanel(
+                    entries = entries,
+                    activeIndex = activeIndex,
+                    canJump = canJump,
+                    isTablet = false,
+                    onSeek = { session.seekTo(it) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabletPlayerTopBar(
+    request: PlaybackRequest,
+    modeLabel: String,
+    showingLive: Boolean,
+    onBack: () -> Unit,
+) {
+    Row(
         modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black),
+            .fillMaxWidth()
+            .background(Color.Black)
+            .statusBarsPadding()
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
+        IconButton(onClick = onBack) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                contentDescription = "返回",
+                tint = Color.White,
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "新闻联播",
+                color = Color.White,
+                style = MaterialTheme.typography.titleLarge,
+            )
+            Text(
+                text = "${formatDateZh(request.episode.date)} ${weekdayZh(request.episode.date)} · $modeLabel",
+                color = Color.White.copy(alpha = 0.8f),
+                style = MaterialTheme.typography.labelMedium,
+            )
+        }
+        if (showingLive) {
+            LiveBadge()
+        }
+    }
+}
+
+@Composable
+private fun VideoPane(
+    session: NewsPlayerSession,
+    request: PlaybackRequest,
+    modeLabel: String,
+    loading: Boolean,
+    error: String?,
+    ended: Boolean,
+    playing: Boolean,
+    showingLive: Boolean,
+    timeshift: Boolean,
+    speed: Float,
+    position: Long,
+    duration: Long,
+    scrubPosition: Long,
+    onScrub: (Long) -> Unit,
+    onScrubFinish: () -> Unit,
+    speedMenuExpanded: Boolean,
+    onSpeedMenu: (Boolean) -> Unit,
+    onSpeed: (Float) -> Unit,
+    onToggle: () -> Unit,
+    onRetry: () -> Unit,
+    onBack: () -> Unit,
+    bottomPadding: Boolean,
+    showTopBar: Boolean = true,
+) {
+    Box(modifier = Modifier.fillMaxSize()) {
         AndroidView(
             factory = { ctx ->
                 PlayerView(ctx).apply {
@@ -152,40 +367,42 @@ fun PlayerScreen(
             modifier = Modifier.fillMaxSize(),
         )
 
-        Row(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color.Black.copy(alpha = 0.8f), Color.Transparent),
-                    ),
-                )
-                .statusBarsPadding()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "返回",
-                    tint = Color.White,
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "新闻联播",
-                    color = Color.White,
-                    style = MaterialTheme.typography.titleLarge,
-                )
-                Text(
-                    text = "${formatDateZh(request.episode.date)} ${weekdayZh(request.episode.date)} · $modeLabel",
-                    color = Color.White.copy(alpha = 0.8f),
-                    style = MaterialTheme.typography.labelMedium,
-                )
-            }
-            if (showingLive) {
-                LiveBadge()
+        if (showTopBar) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.Black.copy(alpha = 0.82f), Color.Transparent),
+                        ),
+                    )
+                    .statusBarsPadding()
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "返回",
+                        tint = Color.White,
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "新闻联播",
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                    Text(
+                        text = "${formatDateZh(request.episode.date)} ${weekdayZh(request.episode.date)} · $modeLabel",
+                        color = Color.White.copy(alpha = 0.8f),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+                if (showingLive) {
+                    LiveBadge()
+                }
             }
         }
 
@@ -196,17 +413,16 @@ fun PlayerScreen(
             )
         }
 
-        val errorText = error
-        if (errorText != null) {
+        if (error != null) {
             Surface(
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .padding(32.dp),
-                shape = RoundedCornerShape(24.dp),
+                    .padding(24.dp),
+                shape = RoundedCornerShape(22.dp),
                 color = Color(0xF2201A19),
             ) {
                 Column(
-                    modifier = Modifier.padding(24.dp),
+                    modifier = Modifier.padding(22.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
@@ -214,25 +430,23 @@ fun PlayerScreen(
                         color = Color.White,
                         style = MaterialTheme.typography.titleLarge,
                     )
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(6.dp))
                     Text(
-                        text = errorText,
+                        text = error,
                         color = Color.White.copy(alpha = 0.75f),
                         style = MaterialTheme.typography.bodyMedium,
                         textAlign = TextAlign.Center,
                     )
-                    Spacer(Modifier.height(20.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Button(onClick = { session.retry() }) {
+                    Spacer(Modifier.height(16.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(onClick = onRetry) {
                             Icon(Icons.Rounded.Refresh, contentDescription = null)
                             Spacer(Modifier.width(6.dp))
                             Text("重试")
                         }
                         OutlinedButton(
                             onClick = onBack,
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = Color.White,
-                            ),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
                         ) {
                             Text("返回")
                         }
@@ -241,16 +455,16 @@ fun PlayerScreen(
             }
         }
 
-        if (ended && errorText == null) {
+        if (ended && error == null) {
             Surface(
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .padding(32.dp),
-                shape = RoundedCornerShape(24.dp),
+                    .padding(24.dp),
+                shape = RoundedCornerShape(22.dp),
                 color = Color(0xF2201A19),
             ) {
                 Column(
-                    modifier = Modifier.padding(24.dp),
+                    modifier = Modifier.padding(22.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
@@ -258,56 +472,47 @@ fun PlayerScreen(
                         color = Color.White,
                         style = MaterialTheme.typography.titleLarge,
                     )
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(6.dp))
                     Text(
                         text = "新闻联播 · ${formatDateZh(request.episode.date)}",
                         color = Color.White.copy(alpha = 0.75f),
                         style = MaterialTheme.typography.bodyMedium,
                     )
-                    Spacer(Modifier.height(20.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Spacer(Modifier.height(16.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (!showingLive) {
-                            Button(onClick = { session.retry() }) {
-                                Text("重新播放")
-                            }
+                            Button(onClick = onRetry) { Text("重新播放") }
                         }
                         OutlinedButton(
                             onClick = onBack,
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = Color.White,
-                            ),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
                         ) {
-                            Text("返回列表")
+                            Text("返回首页")
                         }
                     }
                 }
             }
         }
 
-        if (!loading && errorText == null && !ended) {
+        if (!loading && error == null && !ended) {
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .background(
                         Brush.verticalGradient(
-                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.88f)),
+                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f)),
                         ),
                     )
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                    .then(if (bottomPadding) Modifier.navigationBarsPadding() else Modifier)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
                 if (duration > 0 && !showingLive && !timeshift) {
                     val shownPosition = if (scrubPosition >= 0) scrubPosition else position
                     Slider(
                         value = shownPosition.toFloat().coerceIn(0f, duration.toFloat()),
-                        onValueChange = { scrubPosition = it.toLong() },
-                        onValueChangeFinished = {
-                            if (scrubPosition >= 0) {
-                                session.player.seekTo(scrubPosition)
-                            }
-                            scrubPosition = -1L
-                        },
+                        onValueChange = { onScrub(it.toLong()) },
+                        onValueChangeFinished = onScrubFinish,
                         valueRange = 0f..duration.toFloat().coerceAtLeast(1f),
                         colors = SliderDefaults.colors(
                             thumbColor = Color.White,
@@ -337,17 +542,17 @@ fun PlayerScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(
-                        onClick = { session.togglePlayPause() },
-                        modifier = Modifier.size(56.dp),
+                        onClick = onToggle,
+                        modifier = Modifier.size(52.dp),
                     ) {
                         Icon(
                             imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = if (playing) "暂停" else "播放",
                             tint = Color.White,
-                            modifier = Modifier.size(40.dp),
+                            modifier = Modifier.size(36.dp),
                         )
                     }
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(6.dp))
                     Text(
                         text = when {
                             showingLive -> "直播 · CCTV-1"
@@ -361,15 +566,10 @@ fun PlayerScreen(
                     if (!showingLive && !timeshift) {
                         Box {
                             TextButton(
-                                onClick = { speedMenuExpanded = true },
-                                colors = ButtonDefaults.textButtonColors(
-                                    contentColor = Color.White,
-                                ),
+                                onClick = { onSpeedMenu(true) },
+                                colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
                             ) {
-                                Text(
-                                    text = speedLabel(speed),
-                                    style = MaterialTheme.typography.labelLarge,
-                                )
+                                Text(speedLabel(speed), style = MaterialTheme.typography.labelLarge)
                                 Icon(
                                     imageVector = Icons.Rounded.ArrowDropDown,
                                     contentDescription = "倍速",
@@ -378,21 +578,18 @@ fun PlayerScreen(
                             }
                             DropdownMenu(
                                 expanded = speedMenuExpanded,
-                                onDismissRequest = { speedMenuExpanded = false },
+                                onDismissRequest = { onSpeedMenu(false) },
                             ) {
                                 SPEED_OPTIONS.forEach { option ->
                                     DropdownMenuItem(
                                         text = { Text(speedLabel(option)) },
                                         onClick = {
-                                            session.setPlaybackSpeed(option)
-                                            speedMenuExpanded = false
+                                            onSpeed(option)
+                                            onSpeedMenu(false)
                                         },
                                         trailingIcon = {
                                             if (option == speed) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Check,
-                                                    contentDescription = null,
-                                                )
+                                                Icon(Icons.Rounded.Check, contentDescription = null)
                                             }
                                         },
                                     )
@@ -406,7 +603,179 @@ fun PlayerScreen(
     }
 }
 
+@Composable
+private fun BriefPanel(
+    entries: List<BriefEntry>,
+    activeIndex: Int,
+    canJump: Boolean,
+    isTablet: Boolean,
+    onSeek: (Long) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = if (isTablet) 18.dp else 18.dp),
+    ) {
+        if (!isTablet) {
+            Box(
+                modifier = Modifier
+                    .padding(top = 9.dp)
+                    .width(38.dp)
+                    .height(4.dp)
+                    .background(Color(0xFFE2D2CE), RoundedCornerShape(3.dp))
+                    .align(Alignment.CenterHorizontally),
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = if (isTablet) 20.dp else 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "本期看点",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.width(8.dp))
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.primaryContainer,
+            ) {
+                Text(
+                    text = "文字版",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
+        }
+        Text(
+            text = buildString {
+                append("央视官方节目简介 · 共 ")
+                append(entries.size)
+                append(" 条")
+                if (canJump) append(" · 点击标题跳到对应片段")
+            },
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+
+        if (entries.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "这一期暂无官方文字简介。\n节目播出后，央视网会补充本期节目主要内容。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(24.dp),
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentPadding = PaddingValues(top = 8.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                itemsIndexed(entries) { index, entry ->
+                    BriefRow(
+                        entry = entry,
+                        active = index == activeIndex,
+                        canJump = canJump,
+                        onClick = {
+                            entry.segment?.let { onSeek(it.startMs) }
+                        },
+                    )
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = if (canJump) "点击条目跳转" else "官方文字 · 不做改写",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = "官方文字 · 共 ${entries.size} 条",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BriefRow(
+    entry: BriefEntry,
+    active: Boolean,
+    canJump: Boolean,
+    onClick: () -> Unit,
+) {
+    val segment = entry.segment
+    val clickable = canJump && segment != null
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                RoundedCornerShape(12.dp),
+            )
+            .clickable(enabled = clickable, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.Top) {
+            Text(
+                text = if (segment != null) formatSegmentClock(segment.startMs) else entry.item.number.toString().padStart(2, '0'),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = if (segment != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.width(42.dp),
+            )
+            Text(
+                text = entry.item.title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        entry.item.subItems.forEach { sub ->
+            Text(
+                text = sub,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 42.dp, top = 2.dp),
+            )
+        }
+        if (active) {
+            Text(
+                text = "正在播放",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = 42.dp, top = 2.dp),
+            )
+        }
+    }
+}
+
 private val SPEED_OPTIONS = listOf(1.0f, 1.5f, 2.0f)
+
+private fun formatSegmentClock(ms: Long): String = formatClock((ms + 500L).coerceAtLeast(0L))
 
 private fun speedLabel(speed: Float): String = String.format(Locale.US, "%.1fx", speed)
 
@@ -429,5 +798,17 @@ private fun LiveBadge() {
             color = Color.White,
             style = MaterialTheme.typography.labelMedium,
         )
+    }
+}
+
+@Composable
+private fun PlayerDarkStatusBar() {
+    val view = LocalView.current
+    val activity = LocalContext.current as? Activity
+    val darkTheme = isSystemInDarkTheme()
+    DisposableEffect(view) {
+        val controller = activity?.window?.let { WindowCompat.getInsetsController(it, view) }
+        controller?.isAppearanceLightStatusBars = false
+        onDispose { controller?.isAppearanceLightStatusBars = !darkTheme }
     }
 }

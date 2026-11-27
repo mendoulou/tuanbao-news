@@ -1,169 +1,166 @@
-# 团宝看新闻 — App Schema (v0.3, implemented)
+# TBStudy — App Schema (v0.4, implemented)
 
-A small, locked-down Android app for **one programme only**: CCTV-1《新闻联播》.
-Made for the user's nephew to follow current politics. No channel surfing,
-no other shows, no accounts, no ads.
+A small Android app for a child to follow current affairs through three official
+sources:
 
-Working name: **团宝看新闻** · package `com.tuanbao.news`.
+- **看** — CCTV《新闻联播》video, live and 30-day replay, with the official
+  programme brief and jumpable segment timestamps.
+- **听** — 中国之声 (CNR) and 陕西青少广播 FM105.5 live radio.
+- **读** — 中国新闻网 (China News Service) 时政 feed, with the full article read inside the app.
+
+No channel surfing, no accounts, no ads, no downloads.
+
+Working name: **TBStudy** · package `com.tuanbao.news` · version `0.2.5`.
 
 ---
 
-## 1. Scope (v1, agreed)
+## 1. Scope
 
-- Only《新闻联播》 (daily 19:00 Asia/Shanghai, CCTV-1).
-- **Live** playback only while the programme is on air; the app stops the live
-  stream at the EPG end time so it cannot continue into the next CCTV-1 programme.
-- **Replay** for the **last 30 days**.
-  - Default: CCTV official per-episode VOD (most compatible; ~270p).
-  - Fallback: CCTV-1 timeshift stream, only when an episode has aired but is
-    not yet in the VOD list.
-- **No downloads.**
+-《新闻联播》remains the primary content: live only during the broadcast window,
+  replay for the last 30 days.
+- The 广播 tab shows two stations at once: 中国之声 and FM105.5 陕西青少广播.
+  Phone splits the tab into top/bottom halves; tablet splits it into left/right
+  halves. Only one station plays at a time. No station tabs.
+- The 时事新闻 tab shows official RSS headlines and summaries, and opens the
+  full article inside the app. Source attribution is always kept.
 - Phone and tablet, portrait/landscape, simplified Chinese UI, large touch targets.
-- No channel list, search, browser, external links, other programmes, analytics or ads.
+- No downloads, accounts, analytics, ads, or third-party content.
 
 ---
 
 ## 2. Screens
 
-### Phone
-- Top bar: 新闻联播 · 每天 19:00 · CCTV-1, refresh, about.
-- Hero card for the selected date: date/weekday, state (`直播中` / `今晚 19:00` / `回看`),
-  big play button.
-- `最近 30 天` list below: one row per day, with weekday, duration, and state.
-- Tapping a date selects it and scrolls back to the hero.
-- Player: fullscreen, play/pause, seek for VOD, programme-end state.
+### Main navigation
+- Bottom bar: **新闻联播 / 时事新闻 / 广播**.
+- The selected tab is kept while the app is running; Android back returns to
+  the 新闻联播 tab first.
 
-### Tablet (≥840dp)
-- Two-pane: 30-day list on the left, large hero + info card on the right.
-- Playback opens the fullscreen player (same player component).
+### 新闻联播 tab
+- Top bar: date + time (Beijing), refresh, about.
+-《新闻联播》hero: date/weekday, state (直播中 / 今晚 19:00 / 回看), play button,
+  “本期看点 N 条”.
+- 最近 30 天 list.
+- Tablet: two columns — hero + 本期看点 preview on the left, 30-day list on the right.
+- Tapping a date selects it; tapping the hero opens the full-screen player.
 
-### Player
-- Black fullscreen with ExoPlayer.
-- Status: 直播 / 高清回看 / 标清回看.
-- Replay speed: **1.0x / 1.5x / 2.0x**, selected from the bottom-right menu;
-  the choice is persisted. Live and timeshift fallback stay at 1.0x.
-- Live and timeshift stop at the episode end; VOD ends naturally.
-- Errors: retry, friendly message, return.
-- No other CCTV-1 content is reachable.
+### 时事新闻 tab
+- Phone: China News 时政 feed with title, summary, source/time; tapping opens the full article in-app.
+- Tablet: list on the left, selected summary + source information + related
+  headlines on the right.
+- No back arrow; the bottom bar switches tabs.
+
+### 广播 tab
+- Dark split screen: phone top half = 中国之声, bottom half = FM105.5;
+  tablet left half = 中国之声, right half = FM105.5.
+- Both station panels are always visible; tapping one switches playback and
+  stops the other. No station tabs or selector chips.
+- No seek bar, no speed, no replay; leaving the tab releases the player.
+- The bottom bar switches to its dark variant.
+
+### Video player
+- Phone: video on top, official 本期看点 sheet below.
+- Tablet: video left, text panel right.
+- Official brief items show VDN segment timestamps when available; tapping a
+  timestamp seeks to that part.
+- Replay speed 1.0x / 1.5x / 2.0x, persisted. Live/timeshift stay at 1.0x.
+- Live stops at EPG end. The bottom bar is hidden while the player is open.
 
 ---
 
 ## 3. Data sources (validated)
 
-### 30-day episode list
-```
-GET https://api.cntv.cn/NewVideo/getVideoListByColumn
-    ?id=TOPC1451528971114112&n=40&sort=desc&p=<1|2>&mode=0&serviceId=tvcctv
-```
-JSON `data.list[]`, each with `title`, `guid`, `time`, `length`, `image`, `url`, `brief`.
-- Fetch pages 1–2 (~80 entries, ~45 days).
-- Group by date; prefer the `19:00` entry, fall back to `21:00`, then any entry.
-- Keep the latest 30 dates.
+### CCTV《新闻联播》
+- 30-day list:
+  `https://api.cntv.cn/NewVideo/getVideoListByColumn?id=TOPC1451528971114112&n=40&sort=desc&p=<1|2>&mode=0&serviceId=tvcctv`
+  - `brief` → official “本期节目主要内容” text.
+- Today's EPG: `https://api.cntv.cn/epg/epginfo?serviceId=shiyi&d=YYYYMMDD&c=cctv1`
+- VOD + segments: `https://vdn.apps.cntv.cn/api/getHttpVideoInfo.do?pid=<guid>`
+  - `hls_url` (default), `video.chapters[]` (fallback), `segments[]` (timestamps).
+- Live: CCTV-1 HLS master URLs; timeshift fallback appends
+  `&begintimeabs=<programStartEpochMs>`.
+- Video capped at 1024×576 / 1.4 Mbps for low-end devices.
 
-### Today's exact broadcast time
-```
-GET https://api.cntv.cn/epg/epginfo?serviceId=shiyi&d=YYYYMMDD&c=cctv1
-```
-JSON `cctv1.program[]`; pick `showTime == "19:00"` and title contains `新闻联播`.
-`st` / `et` are epoch seconds. Used to:
-- add today's row before the column API publishes it;
-- decide live/upcoming/replay;
-- build the timeshift URL and the live stop time.
+### 中国之声 / FM105.5
+- 中国之声 stream: `https://ngcdn001.cnr.cn/live/zgzs/index.m3u8`
+  - Open HLS, AAC-LC 48 kHz stereo, ~192 kbps; no key/referer required.
+- FM105.5 陕西青少广播: resolve `https://radio5.cn/api/play/play/2568?type=post`
+  with `Referer: https://radio5.cn/play/radio/sxtvs-myfm`; the JSON
+  `stream_url` is a signed 云听 HLS URL.
+  - Fallback: `https://s.123tv.cn/b/cnr.php?id=sxqs` redirect.
+- 中国之声 schedule page: `https://www.cnr.cn/jmb/erji/zgzs.html`
+- Live only; no public replay endpoint was found.
 
-### Live / timeshift (CCTV-1)
-```
-https://ldncctvwbcdbyte.volcfcdn.com/ldncctvwbcd/cdrmldcctv1_1/index.m3u8?b=200-2100
-```
-Backup:
-```
-https://ldncctvwbcdbd.a.bdydns.com/ldncctvwbcd/cdrmldcctv1_1/index.m3u8?b=200-2100
-```
-Timeshift for an episode (fallback only when no VOD guid exists):
-```
-<live url>&begintimeabs=<startEpochMs>
-```
-Retention verified: 6 days back works; exactly 7×24h back returns 404.
-The API's timeshift window is treated as "last 7 days".
-
-### Per-episode VOD (8–30 days)
-```
-GET https://vdn.apps.cntv.cn/api/getHttpVideoInfo.do?pid=<guid>
-```
-- `hls_url` → standard HLS VOD (`.../<guid>/main.m3u8?maxbr=2048`), ~270p.
-- If `hls_url` is missing, fall back to `video.chapters[].url` and play the MP4
-  chapters as a concatenated playlist.
-- No login, no signature, no DRM key.
+### 中国新闻网
+- RSS: `https://www.chinanews.com.cn/rss/china.xml`
+  - 30 items, `title`, `link`, `description`, `pubDate`.
+- Article pages are fetched in-app and the `div.left_zw` paragraphs are shown
+  with source attribution, using Jsoup. No external browser jump.
+- The RSS summary is used while the full article is loading or if parsing fails.
+- A simple child-safety filter removes crime/accident/disaster items before
+  display. The filter only decides visibility; it never rewrites official text.
 
 ---
 
-## 4. Playback rules
+## 4. Playback / loading rules
 
-1. Home fetches the 30-day column list (2 pages) + today's EPG; merges them.
-2. `EpisodeState`:
-   - `LIVE`: date = today and now ∈ [epgStart, epgEnd].
-   - `UPCOMING`: date = today and now < epgStart.
-   - `REPLAY`: otherwise.
-3. Play:
-   - Live (only during the window): live URL; stop at `epgEnd` using wall-clock.
-   - Replay:
-     - Prefer the official VOD `guid` (starts at a keyframe, stable on all devices).
-     - If VOD is unavailable and EPG start is within 7×24h → timeshift URL.
-     - Timeshift stops when the player position reaches the episode duration.
-   - The player caps video at 1024×576 to stay friendly to low-end decoders.
-   - VOD playback uses the saved speed (1.0x/1.5x/2.0x). Live and timeshift
-     are forced to 1.0x; the speed control is hidden for them.
-4. A live-ended screen offers only "返回列表"; it never restarts live after the
-   programme window. Replay is available from the list.
-5. Error handling: primary/backup CDN; timeshift→VOD fallback; retry UI.
+1. Home loads CCTV archive + EPG and China News RSS in parallel.
+2. Episode states: `LIVE` (today, inside EPG window), `UPCOMING` (today, before
+   start), `REPLAY` otherwise.
+3. Replay prefers the official VOD guid; timeshift is only a fallback for a very
+   recently aired episode not yet in VOD.
+4. Official brief is parsed into numbered items, including 联播快讯 sub-items.
+   VDN segment titles are matched to brief items; when counts match, order is the
+   fallback. Items without a segment remain readable but not jumpable.
+5. Radio starts with 中国之声 when the 广播 tab opens; tapping the other half
+   switches stations. Leaving the tab stops playback; no background service in
+   v0.2.4.
+6. China News is cached in `filesDir/chinanews-cache.json`; CCTV archive in
+   `filesDir/cctv-cache/archive.json`.
 
 ---
 
-## 5. Data model
+## 5. Data model (main types)
 
 ```kotlin
 data class Episode(
     val date: LocalDate,
-    val title: String,          // 新闻联播
-    val guid: String?,          // CCTV VOD id
+    val title: String,
+    val guid: String?,
     val durationSec: Int,
-    val epgStartMs: Long?,      // known for today / on demand
+    val epgStartMs: Long?,
     val epgEndMs: Long?,
+    val imageUrl: String?,
+    val brief: String?,
 )
 
-enum class EpisodeState { LIVE, UPCOMING, REPLAY }
+data class BriefItem(val number: Int, val title: String, val subItems: List<String>)
+data class BriefEntry(val item: BriefItem, val segment: MediaSegment?)
+data class MediaSegment(val title: String, val startMs: Long, val endMs: Long)
 
-sealed interface PlaybackSource {
-    data class Live(val urls: List<String>)
-    data class Timeshift(val urls: List<String>, val startMs: Long, val endMs: Long)
-    data class Vod(val urls: List<String>)
-    data class Chapters(val urls: List<String>)
-    data class Failed(val message: String)
-}
+data class NewsItem(
+    val title: String,
+    val link: String,
+    val summary: String,
+    val publishedAtMs: Long,
+)
 ```
-
-Local cache: last column-list JSON in `filesDir/cctv-cache/archive.json`; EPG cached in memory.
-No Room, no analytics, no account data.
 
 ---
 
-## 6. Tech stack / build
+## 6. Tech stack / structure
 
-- Kotlin, Jetpack Compose, Material 3, Media3 ExoPlayer (HLS), OkHttp,
+- Kotlin, Jetpack Compose, Material 3, Media3 ExoPlayer (HLS + AAC), OkHttp,
   kotlinx.serialization, java.time with core-library desugaring.
 - minSdk 24, compile/target SDK 36, build-tools 36.1.0.
-- Single APK; debug-signed for family sideloading.
-- Build:
-  ```bash
-  ./gradlew :app:assembleDebug
-  ```
-- Output: `app/build/outputs/apk/debug/app-debug.apk`.
-- Project structure:
+- Build: `./gradlew :app:assembleDebug`
+- Output: `app/build/outputs/apk/debug/app-debug.apk`
+- Main structure:
   ```
   app/src/main/java/com/tuanbao/news/
     MainActivity.kt
-    data/{Models,EpisodeMapper,CctvRepository}.kt
-    player/NewsPlayerSession.kt
-    ui/{TuanbaoApp,HomeScreen,PlayerScreen,HomeViewModel}.kt
+    data/{Models,EpisodeMapper,BriefParser,CctvRepository,ChinaNewsRepository,RadioStation,RadioRepository}.kt
+    player/{NewsPlayerSession,RadioPlayerSession}.kt
+    ui/{TuanbaoApp,HomeScreen,PlayerScreen,RadioScreen,NewsScreen,HomeViewModel}.kt
     ui/theme/Theme.kt
     util/TimeUtils.kt
   ```
@@ -172,9 +169,11 @@ No Room, no analytics, no account data.
 
 ## 7. Known limitations / next steps
 
-- Replay VOD is ~270p. The timeshift HD fallback can garble on software
-  decoders (e.g. the Android emulator); the default VOD path was verified clear.
-- CCTV CDN/API endpoints may change; the sources are isolated in `CctvRepository`.
-- No daily 19:00 reminder yet (optional next step).
-- No offline download (explicitly out of scope).
-- Debug APK for personal use; a release keystore is only needed for distribution.
+- Replay VOD is ~270p; the HD timeshift fallback can garble on software decoders.
+- Segment timestamps may lag behind a just-published VOD episode; text still shows.
+- 中国之声 is live only; no public replay endpoint.
+- China News RSS is a rolling 30-item feed, not a 30-day archive; full article text is loaded on demand.
+- Radio stops when leaving the screen; background playback + media notification
+  would need a MediaSession foreground service (next step).
+- CCTV/CNR/China News endpoints may change; each source is isolated in its repository.
+- No downloads (explicitly out of scope); debug APK for family sideloading.
