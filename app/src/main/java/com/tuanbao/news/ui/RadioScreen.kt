@@ -1,7 +1,12 @@
 package com.tuanbao.news.ui
 
+import android.Manifest
 import android.app.Activity
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -56,12 +61,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tuanbao.news.data.RadioCatalog
 import com.tuanbao.news.data.RadioRepository
 import com.tuanbao.news.data.RadioStation
-import com.tuanbao.news.player.RadioPlayerSession
+import com.tuanbao.news.player.RadioController
 
 private val RadioBackground = Color(0xFF0D0C0D)
 private val RadioRed = Color(0xFFC8102E)
@@ -82,33 +88,67 @@ fun RadioScreen(
     onBack: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
-    val session = remember { RadioPlayerSession(context.applicationContext) }
-    var activeStation by remember { mutableStateOf<RadioStation?>(RadioCatalog.chinaVoice) }
-    var resolving by remember { mutableStateOf(true) }
+    val controller = remember { RadioController(context.applicationContext) }
+    var activeStation by remember { mutableStateOf<RadioStation?>(null) }
+    var requestStation by remember { mutableStateOf<RadioStation?>(null) }
+    var initialized by remember { mutableStateOf(false) }
+    var resolving by remember { mutableStateOf(false) }
     var resolveError by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
 
-    val playing by session.playing.collectAsStateWithLifecycle()
-    val sessionLoading by session.loading.collectAsStateWithLifecycle()
-    val sessionError by session.error.collectAsStateWithLifecycle()
+    val connected by controller.connected.collectAsStateWithLifecycle()
+    val playing by controller.playing.collectAsStateWithLifecycle()
+    val controllerLoading by controller.loading.collectAsStateWithLifecycle()
+    val controllerError by controller.error.collectAsStateWithLifecycle()
+    val mediaId by controller.mediaId.collectAsStateWithLifecycle()
 
-    LaunchedEffect(activeStation, attempt) {
-        val station = activeStation ?: return@LaunchedEffect
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) {}
+
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        controller.connect()
+    }
+
+    DisposableEffect(controller) {
+        onDispose { controller.release() }
+    }
+
+    LaunchedEffect(connected, mediaId) {
+        if (!connected || initialized) return@LaunchedEffect
+        val existing = RadioCatalog.all.firstOrNull { it.id == mediaId }
+        if (existing != null) {
+            activeStation = existing
+        } else {
+            val first = RadioCatalog.chinaVoice
+            activeStation = first
+            requestStation = first
+            attempt++
+        }
+        initialized = true
+    }
+
+    LaunchedEffect(requestStation, attempt) {
+        val station = requestStation ?: return@LaunchedEffect
+        if (!connected) return@LaunchedEffect
         resolving = true
         resolveError = null
-        session.stop()
         try {
             val url = repository.resolveStream(station)
-            session.play(url)
+            controller.play(url, station)
         } catch (_: Throwable) {
             resolveError = "暂时无法收听，请检查网络后重试"
         } finally {
             resolving = false
         }
-    }
-
-    DisposableEffect(session) {
-        onDispose { session.release() }
     }
 
     DarkStatusBar()
@@ -117,19 +157,24 @@ fun RadioScreen(
         BackHandler(onBack = onBack)
     }
 
-    val currentError = resolveError ?: sessionError
-    val currentLoading = resolving || sessionLoading
+    val currentError = resolveError ?: controllerError
+    val currentLoading = resolving || controllerLoading
 
     fun onStationAction(station: RadioStation) {
+        if (!connected) return
         val isActive = activeStation?.id == station.id
         when {
             !isActive -> {
                 activeStation = station
+                requestStation = station
                 attempt++
             }
-            currentError != null -> attempt++
+            currentError != null -> {
+                requestStation = station
+                attempt++
+            }
             currentLoading -> Unit
-            else -> session.togglePlayPause()
+            else -> controller.togglePlayPause()
         }
     }
 
@@ -155,6 +200,7 @@ fun RadioScreen(
                     onPlay = { onStationAction(station) },
                     onRetry = {
                         activeStation = station
+                        requestStation = station
                         attempt++
                     },
                     modifier = Modifier
@@ -185,6 +231,7 @@ fun RadioScreen(
                     onPlay = { onStationAction(station) },
                     onRetry = {
                         activeStation = station
+                        requestStation = station
                         attempt++
                     },
                     modifier = Modifier

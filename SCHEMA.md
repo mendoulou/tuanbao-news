@@ -10,7 +10,7 @@ sources:
 
 No channel surfing, no accounts, no ads, no downloads.
 
-Working name: **TBStudy** · package `com.tuanbao.news` · version `0.2.5`.
+Working name: **TBStudy** · package `com.tuanbao.news` · version `0.2.6`.
 
 ---
 
@@ -21,6 +21,8 @@ Working name: **TBStudy** · package `com.tuanbao.news` · version `0.2.5`.
 - The 广播 tab shows two stations at once: 中国之声 and FM105.5 陕西青少广播.
   Phone splits the tab into top/bottom halves; tablet splits it into left/right
   halves. Only one station plays at a time. No station tabs.
+- Radio keeps playing when the tab is left, the app is backgrounded, or the
+  screen is locked, via a foreground MediaSessionService.
 - The 时事新闻 tab shows official RSS headlines and summaries, and opens the
   full article inside the app. Source attribution is always kept.
 - Phone and tablet, portrait/landscape, simplified Chinese UI, large touch targets.
@@ -54,7 +56,8 @@ Working name: **TBStudy** · package `com.tuanbao.news` · version `0.2.5`.
   tablet left half = 中国之声, right half = FM105.5.
 - Both station panels are always visible; tapping one switches playback and
   stops the other. No station tabs or selector chips.
-- No seek bar, no speed, no replay; leaving the tab releases the player.
+- No seek bar, no speed, no replay. Leaving the tab does not stop playback.
+- Notification and lock-screen controls provide play/pause.
 - The bottom bar switches to its dark variant.
 
 ### Video player
@@ -159,7 +162,7 @@ data class NewsItem(
   app/src/main/java/com/tuanbao/news/
     MainActivity.kt
     data/{Models,EpisodeMapper,BriefParser,CctvRepository,ChinaNewsRepository,RadioStation,RadioRepository}.kt
-    player/{NewsPlayerSession,RadioPlayerSession}.kt
+    player/{NewsPlayerSession,RadioPlaybackService,RadioController}.kt
     ui/{TuanbaoApp,HomeScreen,PlayerScreen,RadioScreen,NewsScreen,HomeViewModel}.kt
     ui/theme/Theme.kt
     util/TimeUtils.kt
@@ -173,7 +176,8 @@ data class NewsItem(
 - Segment timestamps may lag behind a just-published VOD episode; text still shows.
 - 中国之声 is live only; no public replay endpoint.
 - China News RSS is a rolling 30-item feed, not a 30-day archive; full article text is loaded on demand.
-- Radio stops when leaving the screen; background playback + media notification
-  would need a MediaSession foreground service (next step).
+- Radio background playback requires notification permission on Android 13+;
+  if denied, playback continues but the notification may be hidden.
+- No radio replay / time-shift; both stations are live only.
 - CCTV/CNR/China News endpoints may change; each source is isolated in its repository.
 - No downloads (explicitly out of scope); debug APK for family sideloading.
